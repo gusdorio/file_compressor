@@ -1,11 +1,7 @@
 """
-FastAPI application for PDF compression web interface.
+FastAPI application for PDF Toolkit - Compress, Merge, Split, Edit, Extract.
 
-Provides endpoints for:
-- Single and batch file upload and compression
-- ZIP download for batch operations
-- Direct download of compressed files
-- Compression statistics
+A comprehensive PDF manipulation tool optimized for LLM workflows.
 """
 
 import os
@@ -13,20 +9,37 @@ import uuid
 import shutil
 import zipfile
 from pathlib import Path
-from typing import List
-from fastapi import FastAPI, UploadFile, File, Form, HTTPException
-from fastapi.responses import FileResponse, HTMLResponse
+from typing import List, Optional
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+# Compression module
 from .compressor import compress_pdf, CompressionMode, format_size, MODE_DESCRIPTIONS
 
+# New modules
+from .merger import merge_pdfs, split_pdf, get_page_count
+from .editor import rotate_pages, add_watermark, add_page_numbers, delete_pages
+from .extractor import extract_text, extract_images, get_pdf_info, get_page_thumbnails
+from .models import (
+    SplitMode,
+    WatermarkPosition,
+    PageNumberPosition,
+    PageNumberFormat,
+    ExtractionFormat,
+)
 
-# Configuration
-UPLOAD_DIR = Path("/tmp/pdf_compressor/uploads")
-OUTPUT_DIR = Path("/tmp/pdf_compressor/outputs")
-MAX_FILE_SIZE = 500 * 1024 * 1024  # 500MB max (no practical limit for internal use)
+
+# =============================================================================
+# CONFIGURATION
+# =============================================================================
+
+UPLOAD_DIR = Path("/tmp/pdf_toolkit/uploads")
+OUTPUT_DIR = Path("/tmp/pdf_toolkit/outputs")
+THUMBNAIL_DIR = Path("/tmp/pdf_toolkit/thumbnails")
+MAX_FILE_SIZE = 500 * 1024 * 1024  # 500MB
 
 
 @asynccontextmanager
@@ -34,16 +47,14 @@ async def lifespan(app: FastAPI):
     """Manage application lifecycle - create/cleanup temp directories."""
     UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    THUMBNAIL_DIR.mkdir(parents=True, exist_ok=True)
     yield
-    # Cleanup on shutdown (optional - comment out to preserve files)
-    # shutil.rmtree(UPLOAD_DIR, ignore_errors=True)
-    # shutil.rmtree(OUTPUT_DIR, ignore_errors=True)
 
 
 app = FastAPI(
-    title="PDF Compressor",
-    description="Compress PDF files for LLM workflows while preserving text quality",
-    version="1.0.0",
+    title="PDF Toolkit",
+    description="Compress, merge, split, edit, and extract PDF content. Optimized for LLM workflows.",
+    version="2.0.0",
     lifespan=lifespan
 )
 
@@ -53,45 +64,65 @@ if static_dir.exists():
     app.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
 
 
+# =============================================================================
+# UTILITY FUNCTIONS
+# =============================================================================
+
+def save_upload_file(file: UploadFile, job_id: str) -> Path:
+    """Save an uploaded file and return its path."""
+    safe_filename = "".join(c for c in file.filename if c.isalnum() or c in "._- ").strip()
+    if not safe_filename:
+        safe_filename = "document.pdf"
+
+    input_path = UPLOAD_DIR / f"{job_id}_{safe_filename}"
+
+    with open(input_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+
+    return input_path
+
+
+async def save_upload_file_async(file: UploadFile, job_id: str) -> Path:
+    """Save an uploaded file asynchronously."""
+    safe_filename = "".join(c for c in file.filename if c.isalnum() or c in "._- ").strip()
+    if not safe_filename:
+        safe_filename = "document.pdf"
+
+    input_path = UPLOAD_DIR / f"{job_id}_{safe_filename}"
+    content = await file.read()
+
+    with open(input_path, "wb") as buffer:
+        buffer.write(content)
+
+    return input_path
+
+
+# =============================================================================
+# WEB INTERFACE
+# =============================================================================
+
 @app.get("/", response_class=HTMLResponse)
 async def home():
     """Serve the main web interface."""
     index_path = Path(__file__).parent / "static" / "index.html"
     if index_path.exists():
         return index_path.read_text()
-    return """
-    <html>
-        <body>
-            <h1>PDF Compressor</h1>
-            <p>Static files not found. Please check the installation.</p>
-        </body>
-    </html>
-    """
+    return "<html><body><h1>PDF Toolkit</h1><p>Static files not found.</p></body></html>"
 
+
+# =============================================================================
+# COMPRESSION ENDPOINTS
+# =============================================================================
 
 @app.post("/compress")
 async def compress_file(
     file: UploadFile = File(...),
     quality: str = Form(default="llm_aggressive")
 ):
-    """
-    Upload and compress a PDF file.
-
-    Args:
-        file: PDF file to compress
-        quality: Compression mode (text_only, llm_aggressive, llm_balanced, quality)
-
-    Returns:
-        JSON with compression results and download URL
-    """
-    # Validate file type
+    """Compress a single PDF file."""
     if not file.filename.lower().endswith('.pdf'):
-        raise HTTPException(
-            status_code=400,
-            detail="Only PDF files are supported"
-        )
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
-    # Validate compression mode
     try:
         compression_mode = CompressionMode(quality)
     except ValueError:
@@ -100,38 +131,18 @@ async def compress_file(
             detail=f"Invalid compression mode. Use: {[m.value for m in CompressionMode]}"
         )
 
-    # Generate unique ID for this compression job
     job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
 
-    # Create safe filename
-    safe_filename = "".join(c for c in file.filename if c.isalnum() or c in "._- ").strip()
-    if not safe_filename:
-        safe_filename = "document.pdf"
-
-    input_path = UPLOAD_DIR / f"{job_id}_{safe_filename}"
-    output_filename = f"{Path(safe_filename).stem}_compressed.pdf"
+    output_filename = f"{Path(file.filename).stem}_compressed.pdf"
     output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
 
     try:
-        # Save uploaded file
-        with open(input_path, "wb") as buffer:
-            shutil.copyfileobj(file.file, buffer)
-
-        # Compress the PDF
-        result = compress_pdf(
-            str(input_path),
-            str(output_path),
-            compression_mode
-        )
-
-        # Clean up input file
+        result = compress_pdf(str(input_path), str(output_path), compression_mode)
         input_path.unlink(missing_ok=True)
 
         if not result.success:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Compression failed: {result.error_message}"
-            )
+            raise HTTPException(status_code=500, detail=f"Compression failed: {result.error_message}")
 
         return {
             "success": True,
@@ -147,7 +158,6 @@ async def compress_file(
     except HTTPException:
         raise
     except Exception as e:
-        # Clean up on error
         input_path.unlink(missing_ok=True)
         output_path.unlink(missing_ok=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -158,20 +168,10 @@ async def compress_batch(
     files: List[UploadFile] = File(...),
     quality: str = Form(default="llm_aggressive")
 ):
-    """
-    Upload and compress multiple PDF files.
-
-    Args:
-        files: List of PDF files to compress
-        quality: Compression mode (text_only, llm_aggressive, llm_balanced, quality)
-
-    Returns:
-        JSON with compression results for each file and ZIP download URL
-    """
+    """Compress multiple PDF files."""
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
 
-    # Validate compression mode
     try:
         compression_mode = CompressionMode(quality)
     except ValueError:
@@ -180,7 +180,6 @@ async def compress_batch(
             detail=f"Invalid compression mode. Use: {[m.value for m in CompressionMode]}"
         )
 
-    # Generate batch ID for this job
     batch_id = str(uuid.uuid4())[:8]
     batch_output_dir = OUTPUT_DIR / batch_id
     batch_output_dir.mkdir(parents=True, exist_ok=True)
@@ -191,19 +190,11 @@ async def compress_batch(
     total_compressed = 0
 
     def process_single_file(file_data: tuple) -> dict:
-        """Process a single file - designed for thread pool execution."""
         idx, filename, content = file_data
 
-        # Validate file type
         if not filename.lower().endswith('.pdf'):
-            return {
-                "index": idx,
-                "filename": filename,
-                "success": False,
-                "error": "Not a PDF file"
-            }
+            return {"index": idx, "filename": filename, "success": False, "error": "Not a PDF file"}
 
-        # Create safe filename
         safe_filename = "".join(c for c in filename if c.isalnum() or c in "._- ").strip()
         if not safe_filename:
             safe_filename = f"document_{idx}.pdf"
@@ -214,27 +205,14 @@ async def compress_batch(
         output_path = batch_output_dir / output_filename
 
         try:
-            # Save uploaded file
             with open(input_path, "wb") as buffer:
                 buffer.write(content)
 
-            # Compress the PDF
-            result = compress_pdf(
-                str(input_path),
-                str(output_path),
-                compression_mode
-            )
-
-            # Clean up input file
+            result = compress_pdf(str(input_path), str(output_path), compression_mode)
             input_path.unlink(missing_ok=True)
 
             if not result.success:
-                return {
-                    "index": idx,
-                    "filename": filename,
-                    "success": False,
-                    "error": result.error_message
-                }
+                return {"index": idx, "filename": filename, "success": False, "error": result.error_message}
 
             return {
                 "index": idx,
@@ -250,42 +228,30 @@ async def compress_batch(
             }
 
         except Exception as e:
-            # Clean up on error
             input_path.unlink(missing_ok=True)
             output_path.unlink(missing_ok=True)
-            return {
-                "index": idx,
-                "filename": filename,
-                "success": False,
-                "error": str(e)
-            }
+            return {"index": idx, "filename": filename, "success": False, "error": str(e)}
 
-    # Read all file contents first (required for async -> sync thread pool)
+    # Read all file contents
     file_data_list = []
     for idx, file in enumerate(files):
         content = await file.read()
         file_data_list.append((idx, file.filename, content))
 
-    # Process files in parallel using thread pool
+    # Process in parallel
     with ThreadPoolExecutor(max_workers=4) as executor:
-        future_to_file = {
-            executor.submit(process_single_file, file_data): file_data[1]
-            for file_data in file_data_list
-        }
-
-        for future in as_completed(future_to_file):
+        futures = {executor.submit(process_single_file, fd): fd[1] for fd in file_data_list}
+        for future in as_completed(futures):
             result = future.result()
             results.append(result)
-
             if result["success"]:
                 successful_files.append(result["output_filename"])
                 total_original += result["original_bytes"]
                 total_compressed += result["compressed_bytes"]
 
-    # Sort results by original index
     results.sort(key=lambda x: x["index"])
 
-    # Create ZIP file if there are successful compressions
+    # Create ZIP
     zip_download_url = None
     if successful_files:
         zip_filename = f"compressed_pdfs_{batch_id}.zip"
@@ -299,7 +265,6 @@ async def compress_batch(
 
         zip_download_url = f"/download-zip/{zip_filename}"
 
-    # Calculate overall stats
     overall_ratio = (1 - total_compressed / total_original) * 100 if total_original > 0 else 0
 
     return {
@@ -316,88 +281,9 @@ async def compress_batch(
     }
 
 
-@app.get("/download-zip/{filename}")
-async def download_zip(filename: str):
-    """
-    Download a ZIP file containing compressed PDFs.
-
-    Args:
-        filename: Name of the ZIP file to download
-    """
-    file_path = OUTPUT_DIR / filename
-
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="ZIP file not found. It may have been cleaned up."
-        )
-
-    return FileResponse(
-        path=str(file_path),
-        filename=filename,
-        media_type="application/zip"
-    )
-
-
-@app.get("/download/{batch_id}/{filename}")
-async def download_batch_file(batch_id: str, filename: str):
-    """
-    Download an individual compressed PDF from a batch job.
-
-    Args:
-        batch_id: The batch job ID
-        filename: Name of the compressed file to download
-    """
-    file_path = OUTPUT_DIR / batch_id / filename
-
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="File not found. It may have been cleaned up."
-        )
-
-    return FileResponse(
-        path=str(file_path),
-        filename=filename,
-        media_type="application/pdf"
-    )
-
-
-@app.get("/download/{filename}")
-async def download_file(filename: str):
-    """
-    Download a compressed PDF file.
-
-    Args:
-        filename: Name of the compressed file to download
-    """
-    file_path = OUTPUT_DIR / filename
-
-    if not file_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail="File not found. It may have been cleaned up."
-        )
-
-    # Extract original filename (remove job_id prefix)
-    download_name = "_".join(filename.split("_")[1:]) if "_" in filename else filename
-
-    return FileResponse(
-        path=str(file_path),
-        filename=download_name,
-        media_type="application/pdf"
-    )
-
-
-@app.get("/health")
-async def health_check():
-    """Health check endpoint."""
-    return {"status": "healthy", "service": "pdf-compressor"}
-
-
 @app.get("/modes")
 async def get_compression_modes():
-    """Get available compression modes with descriptions."""
+    """Get available compression modes."""
     return {
         "modes": [
             {
@@ -413,13 +299,551 @@ async def get_compression_modes():
     }
 
 
+# =============================================================================
+# MERGE ENDPOINTS
+# =============================================================================
+
+@app.post("/merge")
+async def merge_files(files: List[UploadFile] = File(...)):
+    """Merge multiple PDF files into one."""
+    if len(files) < 2:
+        raise HTTPException(status_code=400, detail="At least 2 files required for merging")
+
+    for file in files:
+        if not file.filename.lower().endswith('.pdf'):
+            raise HTTPException(status_code=400, detail=f"Not a PDF: {file.filename}")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_paths = []
+
+    try:
+        # Save all uploaded files
+        for idx, file in enumerate(files):
+            content = await file.read()
+            safe_name = "".join(c for c in file.filename if c.isalnum() or c in "._- ").strip()
+            input_path = UPLOAD_DIR / f"{job_id}_{idx}_{safe_name}"
+            with open(input_path, "wb") as f:
+                f.write(content)
+            input_paths.append(str(input_path))
+
+        output_path = OUTPUT_DIR / f"{job_id}_merged.pdf"
+        result = merge_pdfs(input_paths, str(output_path))
+
+        # Cleanup input files
+        for path in input_paths:
+            Path(path).unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "total_pages": result.total_pages,
+            "source_files": result.source_files,
+            "output_size": result.output_size_formatted,
+            "download_url": f"/download/{job_id}_merged.pdf",
+            "filename": "merged.pdf"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        for path in input_paths:
+            Path(path).unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# SPLIT ENDPOINTS
+# =============================================================================
+
+@app.post("/split")
+async def split_file(
+    file: UploadFile = File(...),
+    mode: str = Form(default="ranges"),
+    pages: str = Form(default=""),
+    interval: int = Form(default=1)
+):
+    """Split a PDF into multiple files."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    try:
+        split_mode = SplitMode(mode)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid split mode. Use: {[m.value for m in SplitMode]}"
+        )
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_dir = OUTPUT_DIR / job_id
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    try:
+        base_name = Path(file.filename).stem
+        result = split_pdf(
+            str(input_path),
+            str(output_dir),
+            split_mode,
+            pages=pages,
+            interval=interval,
+            base_filename=base_name
+        )
+
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        # Create ZIP if multiple files
+        output_files = []
+        for path in result.output_files:
+            filename = Path(path).name
+            output_files.append({
+                "filename": filename,
+                "download_url": f"/download/{job_id}/{filename}"
+            })
+
+        zip_download_url = None
+        if len(output_files) > 1:
+            zip_filename = f"split_{job_id}.zip"
+            zip_path = OUTPUT_DIR / zip_filename
+
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                for path in result.output_files:
+                    zipf.write(path, Path(path).name)
+
+            zip_download_url = f"/download-zip/{zip_filename}"
+
+        return {
+            "success": True,
+            "files": output_files,
+            "file_count": len(output_files),
+            "zip_download_url": zip_download_url
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# EDIT ENDPOINTS
+# =============================================================================
+
+@app.post("/rotate")
+async def rotate_file(
+    file: UploadFile = File(...),
+    degrees: int = Form(default=90),
+    pages: Optional[str] = Form(default=None)
+):
+    """Rotate pages in a PDF."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    if degrees not in (90, 180, 270):
+        raise HTTPException(status_code=400, detail="Degrees must be 90, 180, or 270")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_filename = f"{Path(file.filename).stem}_rotated.pdf"
+    output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
+
+    try:
+        result = rotate_pages(str(input_path), str(output_path), degrees, pages)
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "pages_rotated": result.pages_rotated,
+            "degrees": result.rotation_degrees,
+            "download_url": f"/download/{job_id}_{output_filename}",
+            "filename": output_filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/watermark")
+async def watermark_file(
+    file: UploadFile = File(...),
+    text: str = Form(...),
+    position: str = Form(default="diagonal"),
+    opacity: float = Form(default=0.3),
+    font_size: int = Form(default=60),
+    pages: Optional[str] = Form(default=None)
+):
+    """Add a text watermark to a PDF."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    try:
+        pos = WatermarkPosition(position)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid position. Use: {[p.value for p in WatermarkPosition]}"
+        )
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_filename = f"{Path(file.filename).stem}_watermarked.pdf"
+    output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
+
+    try:
+        result = add_watermark(
+            str(input_path), str(output_path),
+            text=text, position=pos, opacity=opacity,
+            font_size=font_size, pages=pages
+        )
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "pages_watermarked": result.pages_watermarked,
+            "download_url": f"/download/{job_id}_{output_filename}",
+            "filename": output_filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/page-numbers")
+async def add_page_numbers_endpoint(
+    file: UploadFile = File(...),
+    position: str = Form(default="bottom_center"),
+    format_type: str = Form(default="number"),
+    start_number: int = Form(default=1),
+    font_size: int = Form(default=10),
+    skip_first: bool = Form(default=False)
+):
+    """Add page numbers to a PDF."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    try:
+        pos = PageNumberPosition(position)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid position. Use: {[p.value for p in PageNumberPosition]}"
+        )
+
+    try:
+        fmt = PageNumberFormat(format_type)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid format. Use: {[f.value for f in PageNumberFormat]}"
+        )
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_filename = f"{Path(file.filename).stem}_numbered.pdf"
+    output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
+
+    try:
+        result = add_page_numbers(
+            str(input_path), str(output_path),
+            position=pos, format_type=fmt,
+            start_number=start_number, font_size=font_size,
+            skip_first=skip_first
+        )
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "pages_numbered": result.pages_numbered,
+            "download_url": f"/download/{job_id}_{output_filename}",
+            "filename": output_filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/delete-pages")
+async def delete_pages_endpoint(
+    file: UploadFile = File(...),
+    pages: str = Form(...)
+):
+    """Delete specific pages from a PDF."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_filename = f"{Path(file.filename).stem}_edited.pdf"
+    output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
+
+    try:
+        result = delete_pages(str(input_path), str(output_path), pages)
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "pages_deleted": result.pages_rotated,  # Repurposed field
+            "download_url": f"/download/{job_id}_{output_filename}",
+            "filename": output_filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# EXTRACTION ENDPOINTS
+# =============================================================================
+
+@app.post("/extract-text")
+async def extract_text_endpoint(
+    file: UploadFile = File(...),
+    format_type: str = Form(default="text"),
+    pages: Optional[str] = Form(default=None)
+):
+    """Extract text from a PDF."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    try:
+        fmt = ExtractionFormat(format_type)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid format. Use: {[f.value for f in ExtractionFormat]}"
+        )
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+
+    try:
+        result = extract_text(str(input_path), fmt, pages)
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        # Determine file extension for download
+        ext_map = {"text": "txt", "markdown": "md", "json": "json"}
+        ext = ext_map.get(format_type, "txt")
+        output_filename = f"{Path(file.filename).stem}_extracted.{ext}"
+        output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
+
+        # Save text content for download
+        with open(output_path, "w", encoding="utf-8") as f:
+            f.write(result.text_content)
+
+        return {
+            "success": True,
+            "page_count": result.page_count,
+            "character_count": result.character_count,
+            "format": result.format_used,
+            "text_preview": result.text_content[:1000] + ("..." if len(result.text_content) > 1000 else ""),
+            "download_url": f"/download/{job_id}_{output_filename}",
+            "filename": output_filename
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/extract-images")
+async def extract_images_endpoint(
+    file: UploadFile = File(...),
+    pages: Optional[str] = Form(default=None),
+    min_size: int = Form(default=100)
+):
+    """Extract images from a PDF."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_dir = OUTPUT_DIR / f"{job_id}_images"
+
+    try:
+        result = extract_images(str(input_path), str(output_dir), pages, min_size)
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        if result.image_count == 0:
+            return {
+                "success": True,
+                "image_count": 0,
+                "message": "No images found in the PDF",
+                "files": [],
+                "zip_download_url": None
+            }
+
+        # Create ZIP of images
+        zip_filename = f"images_{job_id}.zip"
+        zip_path = OUTPUT_DIR / zip_filename
+
+        with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
+            for path in result.image_paths:
+                zipf.write(path, Path(path).name)
+
+        return {
+            "success": True,
+            "image_count": result.image_count,
+            "files": [Path(p).name for p in result.image_paths],
+            "zip_download_url": f"/download-zip/{zip_filename}"
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/pdf-info")
+async def get_info_endpoint(file: UploadFile = File(...)):
+    """Get information about a PDF file."""
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+
+    try:
+        info = get_pdf_info(str(input_path))
+        input_path.unlink(missing_ok=True)
+
+        return {
+            "success": True,
+            "filename": file.filename,
+            "page_count": info.page_count,
+            "file_size": info.file_size_formatted,
+            "is_encrypted": info.is_encrypted,
+            "has_toc": info.has_toc,
+            "image_count": info.image_count,
+            "metadata": info.metadata
+        }
+
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# DOWNLOAD ENDPOINTS
+# =============================================================================
+
+@app.get("/download-zip/{filename}")
+async def download_zip(filename: str):
+    """Download a ZIP file."""
+    file_path = OUTPUT_DIR / filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="ZIP file not found")
+
+    return FileResponse(
+        path=str(file_path),
+        filename=filename,
+        media_type="application/zip"
+    )
+
+
+@app.get("/download/{batch_id}/{filename}")
+async def download_batch_file(batch_id: str, filename: str):
+    """Download a file from a batch job."""
+    file_path = OUTPUT_DIR / batch_id / filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    # Determine media type
+    media_type = "application/pdf"
+    if filename.endswith('.txt'):
+        media_type = "text/plain"
+    elif filename.endswith('.md'):
+        media_type = "text/markdown"
+    elif filename.endswith('.json'):
+        media_type = "application/json"
+
+    return FileResponse(
+        path=str(file_path),
+        filename=filename,
+        media_type=media_type
+    )
+
+
+@app.get("/download/{filename}")
+async def download_file(filename: str):
+    """Download a processed file."""
+    file_path = OUTPUT_DIR / filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    # Extract original filename (remove job_id prefix)
+    download_name = "_".join(filename.split("_")[1:]) if "_" in filename else filename
+
+    # Determine media type
+    media_type = "application/pdf"
+    if filename.endswith('.txt'):
+        media_type = "text/plain"
+    elif filename.endswith('.md'):
+        media_type = "text/markdown"
+    elif filename.endswith('.json'):
+        media_type = "application/json"
+
+    return FileResponse(
+        path=str(file_path),
+        filename=download_name,
+        media_type=media_type
+    )
+
+
+# =============================================================================
+# UTILITY ENDPOINTS
+# =============================================================================
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint."""
+    return {"status": "healthy", "service": "pdf-toolkit", "version": "2.0.0"}
+
+
 @app.delete("/cleanup/{filename}")
 async def cleanup_file(filename: str):
-    """
-    Delete a compressed file from the server.
-
-    Called automatically by the frontend after download.
-    """
+    """Delete a file from the server."""
     file_path = OUTPUT_DIR / filename
     if file_path.exists():
         file_path.unlink()
