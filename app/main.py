@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-from .compressor import compress_pdf, QualityPreset, format_size
+from .compressor import compress_pdf, CompressionMode, format_size, MODE_DESCRIPTIONS
 
 
 # Configuration
@@ -72,14 +72,14 @@ async def home():
 @app.post("/compress")
 async def compress_file(
     file: UploadFile = File(...),
-    quality: str = Form(default="ebook")
+    quality: str = Form(default="llm_aggressive")
 ):
     """
     Upload and compress a PDF file.
 
     Args:
         file: PDF file to compress
-        quality: Compression quality preset (ebook, printer, prepress, screen)
+        quality: Compression mode (text_only, llm_aggressive, llm_balanced, quality)
 
     Returns:
         JSON with compression results and download URL
@@ -91,13 +91,13 @@ async def compress_file(
             detail="Only PDF files are supported"
         )
 
-    # Validate quality preset
+    # Validate compression mode
     try:
-        quality_preset = QualityPreset(quality)
+        compression_mode = CompressionMode(quality)
     except ValueError:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid quality preset. Use: {[q.value for q in QualityPreset]}"
+            detail=f"Invalid compression mode. Use: {[m.value for m in CompressionMode]}"
         )
 
     # Generate unique ID for this compression job
@@ -121,7 +121,7 @@ async def compress_file(
         result = compress_pdf(
             str(input_path),
             str(output_path),
-            quality_preset
+            compression_mode
         )
 
         # Clean up input file
@@ -156,14 +156,14 @@ async def compress_file(
 @app.post("/compress-batch")
 async def compress_batch(
     files: List[UploadFile] = File(...),
-    quality: str = Form(default="ebook")
+    quality: str = Form(default="llm_aggressive")
 ):
     """
     Upload and compress multiple PDF files.
 
     Args:
         files: List of PDF files to compress
-        quality: Compression quality preset (ebook, printer, prepress, screen)
+        quality: Compression mode (text_only, llm_aggressive, llm_balanced, quality)
 
     Returns:
         JSON with compression results for each file and ZIP download URL
@@ -171,13 +171,13 @@ async def compress_batch(
     if not files:
         raise HTTPException(status_code=400, detail="No files provided")
 
-    # Validate quality preset
+    # Validate compression mode
     try:
-        quality_preset = QualityPreset(quality)
+        compression_mode = CompressionMode(quality)
     except ValueError:
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid quality preset. Use: {[q.value for q in QualityPreset]}"
+            detail=f"Invalid compression mode. Use: {[m.value for m in CompressionMode]}"
         )
 
     # Generate batch ID for this job
@@ -222,7 +222,7 @@ async def compress_batch(
             result = compress_pdf(
                 str(input_path),
                 str(output_path),
-                quality_preset
+                compression_mode
             )
 
             # Clean up input file
@@ -393,6 +393,24 @@ async def download_file(filename: str):
 async def health_check():
     """Health check endpoint."""
     return {"status": "healthy", "service": "pdf-compressor"}
+
+
+@app.get("/modes")
+async def get_compression_modes():
+    """Get available compression modes with descriptions."""
+    return {
+        "modes": [
+            {
+                "value": mode.value,
+                "name": MODE_DESCRIPTIONS[mode]["name"],
+                "description": MODE_DESCRIPTIONS[mode]["description"],
+                "dpi": MODE_DESCRIPTIONS[mode]["dpi"],
+                "best_for": MODE_DESCRIPTIONS[mode]["best_for"],
+            }
+            for mode in CompressionMode
+        ],
+        "default": "llm_aggressive"
+    }
 
 
 @app.delete("/cleanup/{filename}")

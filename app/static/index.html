@@ -523,10 +523,10 @@
                 <div class="option-group">
                     <label for="quality">Compression Quality</label>
                     <select id="quality">
-                        <option value="ebook" selected>Ebook (150 DPI) - Recommended for LLMs</option>
-                        <option value="printer">Printer (300 DPI) - Better for diagrams</option>
-                        <option value="prepress">Prepress (300 DPI) - Highest quality</option>
-                        <option value="screen">Screen (72 DPI) - Maximum compression</option>
+                        <option value="text_only">Text Only - Maximum compression (removes ALL images)</option>
+                        <option value="llm_aggressive" selected>LLM Aggressive (72 DPI) - Best for LLM workflows</option>
+                        <option value="llm_balanced">LLM Balanced (120 DPI) - Good compression, decent images</option>
+                        <option value="quality">Quality (300 DPI) - Preserves diagrams/charts</option>
                     </select>
                 </div>
                 <button class="btn btn-primary" id="compressBtn" onclick="compressFiles()" disabled>
@@ -535,7 +535,7 @@
             </div>
 
             <div class="quality-info" id="qualityInfo">
-                <strong>Ebook:</strong> Best balance for text-heavy PDFs. Preserves text clarity at 150 DPI while significantly reducing file size. Recommended for books and documents used with LLMs.
+                <strong>LLM Aggressive (72 DPI):</strong> Very aggressive compression with tiny images. Perfect text quality preserved. Best balance for most LLM workflows where you might occasionally reference images.
             </div>
 
             <div class="progress-container" id="progressContainer">
@@ -615,10 +615,10 @@
         const qualityInfo = document.getElementById('qualityInfo');
 
         const qualityDescriptions = {
-            'ebook': '<strong>Ebook:</strong> Best balance for text-heavy PDFs. Preserves text clarity at 150 DPI while significantly reducing file size. Recommended for books and documents used with LLMs.',
-            'printer': '<strong>Printer:</strong> Higher quality at 300 DPI. Better for PDFs with important diagrams, charts, or images. Moderate compression.',
-            'prepress': '<strong>Prepress:</strong> Highest quality setting at 300 DPI. Minimal compression, best for documents where visual fidelity is critical.',
-            'screen': '<strong>Screen:</strong> Maximum compression at 72 DPI. Not recommended for LLM use as text quality may degrade significantly.'
+            'text_only': '<strong>Text Only (Maximum):</strong> Removes ALL images from the PDF. Maximum compression for pure text extraction with LLMs. Best for RAG pipelines and when you only need the text content.',
+            'llm_aggressive': '<strong>LLM Aggressive (72 DPI):</strong> Very aggressive compression with tiny images. Perfect text quality preserved. Best balance for most LLM workflows where you might occasionally reference images.',
+            'llm_balanced': '<strong>LLM Balanced (120 DPI):</strong> Good compression with readable images. Use when you need some visual context but still want significant size reduction.',
+            'quality': '<strong>Quality (300 DPI):</strong> Preserves image quality for documents with important diagrams, charts, or figures. Use when visual fidelity matters.'
         };
 
         // Event listeners

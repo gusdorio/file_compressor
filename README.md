@@ -1,19 +1,22 @@
 # PDF Compressor
 
-A web-based PDF compression tool optimized for LLM workflows. Compress book PDFs and documents while preserving text quality for better AI-assisted study and information extraction.
+A web-based PDF compression tool with **aggressive compression modes optimized for LLM workflows**. Compress book PDFs and documents while preserving text quality for AI-assisted study, RAG pipelines, and information extraction.
+
+> **Architecture**: Hybrid two-pass compression using Ghostscript (lossy) + PyMuPDF (lossless optimization)
 
 ## Features
 
-- **Web Interface**: Simple drag-and-drop upload with instant download
-- **LLM-Optimized**: Compression presets that preserve text fidelity for RAG and LLM pipelines
-- **Ghostscript Engine**: Industry-standard PDF processing with configurable quality levels
+- **Batch Upload**: Compress multiple PDFs at once with ZIP download
+- **LLM-Optimized Modes**: Aggressive compression presets specifically designed for text extraction
+- **Text-Only Mode**: Remove ALL images for maximum compression (perfect for RAG)
+- **Ghostscript Engine**: Industry-standard PDF processing with advanced settings
 - **Docker-Ready**: One-command deployment with no local dependencies
 - **No Rate Limits**: Designed for internal use with large files (up to 500MB)
 
 ## Quick Start
 
 ```bash
-# Clone or navigate to the project directory
+# Navigate to the project directory
 cd pdf_compressor
 
 # Build and run with Docker Compose
@@ -22,6 +25,54 @@ docker compose up -d
 # Access the web interface
 open http://localhost:8080
 ```
+
+## Compression Modes
+
+| Mode | DPI | Images | Best For |
+|------|-----|--------|----------|
+| **Text Only** | N/A | Removed | Maximum compression, RAG pipelines, pure text extraction |
+| **LLM Aggressive** (default) | 72 | Tiny | Best balance for LLM workflows |
+| **LLM Balanced** | 120 | Readable | When you need some visual context |
+| **Quality** | 300 | Preserved | Technical docs with important diagrams |
+
+### Recommended for LLM Workflows
+
+**Text Only** - Use when:
+- You only need text content for RAG/LLM processing
+- Images in the PDF are irrelevant to your use case
+- You want maximum file size reduction (often 90%+ smaller)
+
+**LLM Aggressive** (default) - Use when:
+- You primarily need text but might occasionally reference images
+- Best balance between compression and utility
+- Images are downsampled to 72 DPI with aggressive JPEG compression
+
+### Two-Pass Hybrid Compression
+
+The compressor uses a sophisticated two-pass approach:
+
+**Pass 1 - Ghostscript (Lossy)**:
+- Image downsampling (72-300 DPI based on mode)
+- JPEG compression with configurable quality
+- Font subsetting and compression
+- Optional complete image removal (`-dFILTERIMAGE`)
+
+**Pass 2 - PyMuPDF (Lossless)**:
+- Garbage collection (`garbage=4` - removes unused objects, deduplicates)
+- Stream compression (`deflate=True`)
+- Font and image stream optimization
+- Only applied if it reduces size further
+
+### Why These Settings Work
+
+Based on research from [Ghostscript documentation](https://ghostscript.com/blog/optimizing-pdfs.html) and [PyMuPDF optimization guide](https://artifex.com/blog/optimizing-pdf-file-size-with-pymupdf-three-essential-techniques):
+
+1. **`-dFILTERIMAGE`**: Completely removes raster images (Text Only mode)
+2. **`-dDownsampleThreshold=1.0`**: Forces downsampling of ALL images (default 1.5 skips many)
+3. **`-dDetectDuplicateImages`**: Finds and reuses duplicate images
+4. **`-dCompressFonts`**: Compresses embedded fonts
+5. **`-dJPEGQ=40`**: Aggressive JPEG quality for LLM modes
+6. **PyMuPDF `garbage=4`**: Maximum garbage collection for lossless size reduction
 
 ## Architecture
 
@@ -37,31 +88,13 @@ open http://localhost:8080
 │    │  ┌──────────────────────────────────────┐   │     │
 │    │  │         FastAPI Application          │   │     │
 │    │  │                                      │   │     │
-│    │  │  /compress ──► Ghostscript ──► PDF   │   │     │
-│    │  │  /download ──► File Response         │   │     │
+│    │  │  /compress-batch ──► Ghostscript     │   │     │
+│    │  │  /download-zip   ──► ZIP Response    │   │     │
 │    │  └──────────────────────────────────────┘   │     │
 │    │                                              │     │
 │    └──────────────────────────────────────────────┘     │
 └─────────────────────────────────────────────────────────┘
 ```
-
-## Quality Presets
-
-| Preset | DPI | Use Case | Compression |
-|--------|-----|----------|-------------|
-| **ebook** (default) | 150 | Books, text-heavy PDFs, LLM workflows | High |
-| printer | 300 | Documents with diagrams/charts | Medium |
-| prepress | 300 | High-quality originals | Low |
-| screen | 72 | Maximum compression (not for LLM use) | Maximum |
-
-### Recommended for LLM Workflows
-
-Use **ebook** preset (default) for:
-- Book PDFs for RAG applications
-- Study materials for AI-assisted learning
-- Documents where text extraction is primary goal
-
-The ebook setting compresses images to 150 DPI while preserving full text fidelity, which is ideal for LLM text extraction using tools like PyMuPDF or pdfplumber.
 
 ## Project Structure
 
@@ -72,10 +105,10 @@ pdf_compressor/
 ├── requirements.txt        # Python dependencies
 ├── app/
 │   ├── __init__.py
-│   ├── main.py            # FastAPI endpoints
-│   ├── compressor.py      # Ghostscript wrapper
+│   ├── main.py            # FastAPI endpoints (batch support)
+│   ├── compressor.py      # Ghostscript wrapper with LLM modes
 │   └── static/
-│       └── index.html     # Web interface
+│       └── index.html     # Web interface with batch upload
 └── README.md
 ```
 
@@ -84,78 +117,72 @@ pdf_compressor/
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/` | GET | Web interface |
-| `/compress` | POST | Upload and compress PDF |
-| `/download/{filename}` | GET | Download compressed file |
+| `/compress` | POST | Compress single PDF |
+| `/compress-batch` | POST | Compress multiple PDFs |
+| `/download-zip/{filename}` | GET | Download batch as ZIP |
+| `/download/{batch_id}/{filename}` | GET | Download individual file from batch |
+| `/modes` | GET | List available compression modes |
 | `/health` | GET | Health check |
-| `/cleanup/{filename}` | DELETE | Remove temporary file |
 
 ### Example API Usage
 
 ```bash
-# Compress a PDF via curl
+# Compress a single PDF with text-only mode (maximum compression)
 curl -X POST http://localhost:8080/compress \
   -F "file=@book.pdf" \
-  -F "quality=ebook"
+  -F "quality=text_only"
 
-# Response:
+# Compress multiple PDFs with default LLM aggressive mode
+curl -X POST http://localhost:8080/compress-batch \
+  -F "files=@book1.pdf" \
+  -F "files=@book2.pdf" \
+  -F "quality=llm_aggressive"
+
+# Response includes ZIP download URL:
 # {
 #   "success": true,
-#   "original_size": "52.34 MB",
-#   "compressed_size": "12.45 MB",
-#   "compression_ratio": "76.2%",
-#   "download_url": "/download/abc123_book_compressed.pdf"
+#   "total_files": 2,
+#   "successful": 2,
+#   "total_original_size": "104.68 MB",
+#   "total_compressed_size": "8.23 MB",
+#   "overall_compression_ratio": "92.1%",
+#   "zip_download_url": "/download-zip/compressed_pdfs_abc123.zip"
 # }
 ```
 
 ## Design Decisions
 
+### Why These Aggressive Compression Settings?
+
+Initial testing showed that standard presets like `/ebook` (150 DPI) provided **illusory compression** for many PDFs. Research revealed:
+
+1. **Default thresholds skip images**: Ghostscript's default `DownsampleThreshold=1.5` means images need to be 50% over target resolution before downsampling kicks in. We set it to `1.0` to always downsample.
+
+2. **For LLM workflows, images are often irrelevant**: When using PDFs for text extraction (RAG, study, research), the images add size without adding value. The Text Only mode addresses this directly.
+
+3. **72 DPI is sufficient for reference images**: When images ARE needed, 72 DPI provides enough visual context while dramatically reducing size.
+
+Sources:
+- [Ghostscript PDF Optimization](https://ghostscript.com/blog/optimizing-pdfs.html)
+- [Advanced Ghostscript Settings](https://gist.github.com/ahmed-musallam/27de7d7c5ac68ecbd1ed65b6b48416f9)
+- [Stripping Images with -dFILTERIMAGE](https://www.fogbound.net/archives/2025/03/11/stripping-images-from-pdfs-using-ghostscript/)
+
 ### Why Web Interface over CLI?
 
-The original blueprint proposed a CLI tool, but given the requirement for **daily use with different files**, a web interface provides:
+Given the requirement for **daily use with different files**, a web interface provides:
 
-1. **Lower friction**: No command line needed, drag-and-drop workflow
-2. **Visual feedback**: Progress indication and compression statistics
-3. **Accessibility**: Any team member can use it without technical setup
-4. **Always running**: Container stays up, ready for instant use
-
-### Why Ghostscript?
-
-Per the Perplexity research, Ghostscript offers the best compression for LLM workflows:
-
-- **`/ebook` preset**: Specifically designed for readable documents, reduces images to 150 DPI while preserving text
-- **Better than pure Python libraries** (pypdf, pikepdf) for image-heavy PDFs
-- **Industry standard**: Reliable, well-maintained, handles edge cases
+1. **Lower friction**: Drag-and-drop workflow
+2. **Batch processing**: Upload multiple files at once
+3. **Visual feedback**: Progress indication and compression statistics
+4. **ZIP download**: Get all compressed files in one click
 
 ### Why Docker?
-
-From the Claude architecture analysis:
 
 1. **Ghostscript dependency isolation**: No need to install Ghostscript on host
 2. **Reproducible environment**: Works identically across machines
 3. **Easy deployment**: Single `docker compose up` command
-4. **Portability**: Move to any server without reconfiguration
-
-### Why No Upload/Download Limits?
-
-This is an internal tool. Rate limiting and file size restrictions make sense for public services but add unnecessary friction for personal/team use. The 500MB limit is a practical ceiling, not a hard security requirement.
 
 ## Configuration
-
-### Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PYTHONUNBUFFERED` | `1` | Enable real-time logging |
-
-### Volume Mounts (Optional)
-
-Uncomment in `docker-compose.yml` to persist files:
-
-```yaml
-volumes:
-  - ./data/uploads:/tmp/pdf_compressor/uploads
-  - ./data/outputs:/tmp/pdf_compressor/outputs
-```
 
 ### Port Configuration
 
@@ -167,6 +194,15 @@ ports:
   - "3000:8000"  # Use port 3000 instead
 ```
 
+### Volume Mounts (Optional)
+
+Uncomment in `docker-compose.yml` to persist files:
+
+```yaml
+volumes:
+  - ./data/outputs:/tmp/pdf_compressor/outputs
+```
+
 ## Development
 
 ### Run Locally (without Docker)
@@ -175,7 +211,6 @@ ports:
 # Install Ghostscript
 # Ubuntu/Debian: sudo apt install ghostscript
 # macOS: brew install ghostscript
-# Windows: Download from ghostscript.com
 
 # Install dependencies
 pip install -r requirements.txt
@@ -192,11 +227,6 @@ volumes:
   - ./app:/app/app
 ```
 
-Then restart:
-```bash
-docker compose down && docker compose up -d
-```
-
 ## Troubleshooting
 
 ### "Compression failed" error
@@ -205,26 +235,19 @@ docker compose down && docker compose up -d
 2. Verify file is a valid PDF (not corrupted)
 3. Check container logs: `docker compose logs -f`
 
+### Files getting larger after compression
+
+This can happen with already-compressed PDFs or PDFs without images. Try:
+- Use "Text Only" mode if you don't need images
+- For already-optimized PDFs, compression may not help further
+
 ### Large files timing out
 
-The default timeout is 5 minutes. For very large files (>200MB), you may need to adjust `timeout` in `compressor.py`.
-
-### Files not downloading
-
-Browser may block downloads. Check popup blocker settings or try right-click > "Save as".
-
-## Future Enhancements
-
-Potential improvements for later:
-
-- [ ] Batch upload (multiple files at once)
-- [ ] Text extraction endpoint (using PyMuPDF)
-- [ ] Compression history/statistics
-- [ ] OCR integration for scanned PDFs
-- [ ] Support for other formats (EPUB, DOCX)
+The timeout is 10 minutes per file. For very large files (>300MB), consider splitting them first.
 
 ## References
 
 - [Ghostscript PDF Optimization](https://ghostscript.com/blog/optimizing-pdfs.html)
-- [pypdf File Size Documentation](https://pypdf.readthedocs.io/en/latest/user/file-size.html)
-- [PDF Processing for LLMs](https://www.datavise.ai/blog/extracting-pdf-data-for-llm-processing)
+- [Ghostscript Compression Settings Gist](https://gist.github.com/ahmed-musallam/27de7d7c5ac68ecbd1ed65b6b48416f9)
+- [RAG/LLM and PDF: Enhanced Text Extraction](https://artifex.com/blog/rag-llm-and-pdf-enhanced-text-extraction)
+- [PDF Compression for LLMs (Reddit)](https://www.reddit.com/r/pdf/comments/1hm29bw/pdf_compression_for_llms/)
