@@ -23,6 +23,8 @@ from .compressor import compress_pdf, CompressionMode, format_size, MODE_DESCRIP
 from .merger import merge_pdfs, split_pdf, get_page_count
 from .editor import rotate_pages, add_watermark, add_page_numbers, delete_pages
 from .extractor import extract_text, extract_images, get_pdf_info, get_page_thumbnails
+from .annotator import render_all_pages, apply_annotations, get_pdf_page_info
+from .text_editor import extract_text_blocks, apply_text_edits, search_and_replace
 from .models import (
     SplitMode,
     WatermarkPosition,
@@ -832,13 +834,305 @@ async def download_file(filename: str):
 
 
 # =============================================================================
+# ANNOTATION ENDPOINTS
+# =============================================================================
+
+@app.post("/annotate/upload")
+async def upload_for_annotation(file: UploadFile = File(...)):
+    """
+    Upload a PDF for annotation and render all pages.
+
+    Returns rendered page images and metadata for the annotation UI.
+    """
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+
+    try:
+        # Render all pages as images
+        result = render_all_pages(str(input_path), scale=1.5, max_pages=100)
+
+        if not result.get("success", False):
+            input_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail=result.get("error", "Failed to render PDF"))
+
+        # Keep the file for later annotation saving
+        return {
+            "success": True,
+            "jobId": job_id,
+            "filename": file.filename,
+            "filePath": str(input_path),
+            "totalPages": result["totalPages"],
+            "renderedPages": result["renderedPages"],
+            "scale": result["scale"],
+            "pages": result["pages"],
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/annotate/save")
+async def save_annotations(
+    job_id: str = Form(...),
+    file_path: str = Form(...),
+    annotations: str = Form(...),  # JSON string of annotations
+    scale: float = Form(default=1.5),
+):
+    """
+    Save annotations to the PDF.
+
+    Receives the job_id, file path, and annotations as JSON.
+    Applies annotations and returns the modified PDF.
+    """
+    import json
+
+    # Validate file path
+    input_path = Path(file_path)
+    if not input_path.exists():
+        raise HTTPException(status_code=404, detail="Source file not found. Please re-upload.")
+
+    # Parse annotations
+    try:
+        annotations_list = json.loads(annotations)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid annotations JSON")
+
+    # Generate output path
+    output_filename = f"{job_id}_annotated.pdf"
+    output_path = OUTPUT_DIR / output_filename
+
+    try:
+        result = apply_annotations(
+            str(input_path),
+            str(output_path),
+            annotations_list,
+            scale=scale
+        )
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "annotationsAdded": result.annotations_added,
+            "downloadUrl": f"/download/{output_filename}",
+            "filename": "annotated.pdf",
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/annotate/render-page")
+async def render_single_page(
+    file_path: str = Form(...),
+    page: int = Form(...),
+    scale: float = Form(default=1.5),
+):
+    """
+    Render a single page of a PDF.
+
+    Used for lazy loading of pages in the viewer.
+    """
+    from .annotator import render_page_to_image
+
+    input_path = Path(file_path)
+    if not input_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    try:
+        image_data = render_page_to_image(str(input_path), page, scale)
+
+        if image_data is None:
+            raise HTTPException(status_code=400, detail="Failed to render page")
+
+        # Get page dimensions
+        info = get_pdf_page_info(str(input_path))
+        page_info = info.get("pages", [])[page] if page < len(info.get("pages", [])) else {}
+
+        return {
+            "success": True,
+            "page": page,
+            "width": page_info.get("width", 0),
+            "height": page_info.get("height", 0),
+            "scaledWidth": page_info.get("width", 0) * scale,
+            "scaledHeight": page_info.get("height", 0) * scale,
+            "image": image_data,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# TEXT EDITING ENDPOINTS
+# =============================================================================
+
+@app.post("/edit-text/upload")
+async def upload_for_text_editing(file: UploadFile = File(...)):
+    """
+    Upload a PDF for text editing and extract all text blocks.
+
+    Returns rendered page images with text blocks that can be edited.
+    """
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+
+    try:
+        # Extract text blocks with positions
+        result = extract_text_blocks(str(input_path), scale=1.5)
+
+        if not result.get("success", False):
+            input_path.unlink(missing_ok=True)
+            raise HTTPException(status_code=500, detail=result.get("error", "Failed to extract text"))
+
+        # Keep the file for later editing
+        return {
+            "success": True,
+            "jobId": job_id,
+            "filename": file.filename,
+            "filePath": str(input_path),
+            "totalPages": result["totalPages"],
+            "scale": result["scale"],
+            "pages": result["pages"],
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/edit-text/save")
+async def save_text_edits(
+    job_id: str = Form(...),
+    file_path: str = Form(...),
+    edits: str = Form(...),  # JSON string of edits
+):
+    """
+    Save text edits to the PDF.
+
+    Receives edits as JSON array with each edit containing:
+    - page: Page number (0-indexed)
+    - pdfX0, pdfY0, pdfX1, pdfY1: Bounding box
+    - originalText: Original text
+    - newText: Replacement text
+    - fontSize: Font size
+    - color: Hex color
+    """
+    import json
+
+    # Validate file path
+    input_path = Path(file_path)
+    if not input_path.exists():
+        raise HTTPException(status_code=404, detail="Source file not found. Please re-upload.")
+
+    # Parse edits
+    try:
+        edits_list = json.loads(edits)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid edits JSON")
+
+    # Generate output path
+    output_filename = f"{job_id}_edited.pdf"
+    output_path = OUTPUT_DIR / output_filename
+
+    try:
+        result = apply_text_edits(
+            str(input_path),
+            str(output_path),
+            edits_list
+        )
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "editsApplied": result.edits_applied,
+            "downloadUrl": f"/download/{output_filename}",
+            "filename": "edited.pdf",
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/edit-text/search-replace")
+async def search_replace_text(
+    file: UploadFile = File(...),
+    search_text: str = Form(...),
+    replace_text: str = Form(default=""),
+    case_sensitive: bool = Form(default=False),
+    pages: Optional[str] = Form(default=None),
+):
+    """
+    Search and replace text throughout a PDF.
+    """
+    if not file.filename.lower().endswith('.pdf'):
+        raise HTTPException(status_code=400, detail="Only PDF files are supported")
+
+    if not search_text:
+        raise HTTPException(status_code=400, detail="Search text is required")
+
+    job_id = str(uuid.uuid4())[:8]
+    input_path = await save_upload_file_async(file, job_id)
+    output_filename = f"{Path(file.filename).stem}_edited.pdf"
+    output_path = OUTPUT_DIR / f"{job_id}_{output_filename}"
+
+    try:
+        result = search_and_replace(
+            str(input_path),
+            str(output_path),
+            search_text=search_text,
+            replace_text=replace_text,
+            case_sensitive=case_sensitive,
+            pages=pages
+        )
+
+        input_path.unlink(missing_ok=True)
+
+        if not result.success:
+            raise HTTPException(status_code=500, detail=result.error_message)
+
+        return {
+            "success": True,
+            "replacements": result.edits_applied,
+            "downloadUrl": f"/download/{job_id}_{output_filename}",
+            "filename": output_filename,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        input_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
 # UTILITY ENDPOINTS
 # =============================================================================
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint."""
-    return {"status": "healthy", "service": "pdf-toolkit", "version": "2.0.0"}
+    return {"status": "healthy", "service": "pdf-toolkit", "version": "2.1.0"}
 
 
 @app.delete("/cleanup/{filename}")

@@ -1,19 +1,19 @@
 services:
-  pdf-compressor:
+  pdf-toolkit:
     build: .
-    container_name: pdf-compressor
+    container_name: pdf-toolkit
     ports:
       - "8080:8000"
     volumes:
-      # Optional: persist compressed files between container restarts
-      # - ./data/uploads:/tmp/pdf_compressor/uploads
-      # - ./data/outputs:/tmp/pdf_compressor/outputs
+      # Optional: persist files between container restarts
+      # - ./data/uploads:/tmp/pdf_toolkit/uploads
+      # - ./data/outputs:/tmp/pdf_toolkit/outputs
 
       # Development: hot-reload application code
       # - ./app:/app/app
 
       # Temporary storage (auto-cleaned)
-      - pdf_temp:/tmp/pdf_compressor
+      - pdf_temp:/tmp/pdf_toolkit
     restart: unless-stopped
     environment:
       - PYTHONUNBUFFERED=1

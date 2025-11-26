@@ -745,6 +745,269 @@
             flex-wrap: wrap;
             margin-top: var(--spacing-lg);
         }
+
+        /* =============================================================================
+           TEXT EDIT TAB - PDF Text Editor
+           ============================================================================= */
+        .textedit-container {
+            display: flex;
+            flex-direction: column;
+            gap: var(--spacing-md);
+        }
+
+        .textedit-toolbar {
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-md);
+            padding: var(--spacing-md);
+            background: var(--color-bg-card);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--color-border);
+            flex-wrap: wrap;
+        }
+
+        .toolbar-group {
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-xs);
+            padding-right: var(--spacing-md);
+            border-right: 1px solid var(--color-border);
+        }
+
+        .toolbar-group:last-child {
+            border-right: none;
+        }
+
+        .toolbar-label {
+            font-size: 0.8rem;
+            color: var(--color-text-secondary);
+            margin-right: var(--spacing-xs);
+        }
+
+        .edit-stats {
+            font-size: 0.85rem;
+            color: var(--color-text-secondary);
+            padding: var(--spacing-xs) var(--spacing-sm);
+            background: var(--color-bg-hover);
+            border-radius: var(--radius-sm);
+        }
+
+        .pdf-viewer-container {
+            position: relative;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            min-height: 500px;
+        }
+
+        .pdf-viewer-scroll {
+            max-height: 70vh;
+            overflow: auto;
+            padding: var(--spacing-lg);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: var(--spacing-lg);
+        }
+
+        .pdf-page-wrapper {
+            position: relative;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+            background: white;
+        }
+
+        .pdf-page-image {
+            display: block;
+            max-width: 100%;
+            height: auto;
+        }
+
+        .text-block-overlay {
+            position: absolute;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+            border-radius: 2px;
+        }
+
+        .text-block-overlay:hover {
+            background-color: rgba(66, 153, 225, 0.2);
+            outline: 1px solid rgba(66, 153, 225, 0.5);
+        }
+
+        .text-block-overlay.edited {
+            background-color: rgba(72, 187, 120, 0.2);
+            outline: 1px solid rgba(72, 187, 120, 0.5);
+        }
+
+        .text-block-overlay.editing {
+            background-color: rgba(237, 137, 54, 0.3);
+            outline: 2px solid rgba(237, 137, 54, 0.8);
+        }
+
+        .page-label {
+            position: absolute;
+            bottom: -25px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 0.8rem;
+            color: var(--color-text-secondary);
+            white-space: nowrap;
+        }
+
+        .viewer-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: var(--spacing-md);
+            background: var(--color-bg-card);
+            border-radius: var(--radius-md);
+            border: 1px solid var(--color-border);
+        }
+
+        .page-nav {
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-sm);
+        }
+
+        .page-nav-btn {
+            width: 36px;
+            height: 36px;
+            border: 1px solid var(--color-border-light);
+            background: var(--color-bg-input);
+            color: var(--color-text-primary);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .page-nav-btn:hover:not(:disabled) {
+            background: var(--color-bg-hover);
+        }
+
+        .page-nav-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .page-info {
+            font-size: 0.9rem;
+            color: var(--color-text-secondary);
+        }
+
+        .zoom-controls {
+            display: flex;
+            align-items: center;
+            gap: var(--spacing-sm);
+        }
+
+        .zoom-btn {
+            width: 36px;
+            height: 36px;
+            border: 1px solid var(--color-border-light);
+            background: var(--color-bg-input);
+            color: var(--color-text-primary);
+            border-radius: var(--radius-sm);
+            cursor: pointer;
+            font-size: 1.2rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .zoom-btn:hover {
+            background: var(--color-bg-hover);
+        }
+
+        .zoom-level {
+            font-size: 0.9rem;
+            color: var(--color-text-secondary);
+            min-width: 50px;
+            text-align: center;
+        }
+
+        .text-edit-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0, 0, 0, 0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .text-edit-modal.hidden {
+            display: none;
+        }
+
+        .text-edit-dialog {
+            background: var(--color-bg-card);
+            border-radius: var(--radius-lg);
+            padding: var(--spacing-lg);
+            min-width: 400px;
+            max-width: 600px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.3);
+        }
+
+        .text-edit-dialog h3 {
+            margin: 0 0 var(--spacing-md) 0;
+            color: var(--color-text-primary);
+        }
+
+        .text-edit-original {
+            background: var(--color-bg-hover);
+            padding: var(--spacing-sm);
+            border-radius: var(--radius-sm);
+            margin-bottom: var(--spacing-md);
+            font-family: monospace;
+            color: var(--color-text-secondary);
+            word-break: break-word;
+        }
+
+        .text-edit-input {
+            width: 100%;
+            padding: var(--spacing-sm);
+            border: 1px solid var(--color-border-light);
+            background: var(--color-bg-input);
+            color: var(--color-text-white);
+            border-radius: var(--radius-sm);
+            font-size: 1rem;
+            margin-bottom: var(--spacing-md);
+            resize: vertical;
+            min-height: 60px;
+        }
+
+        .text-edit-input:focus {
+            outline: none;
+            border-color: var(--color-accent-primary);
+        }
+
+        .text-edit-actions {
+            display: flex;
+            gap: var(--spacing-sm);
+            justify-content: flex-end;
+        }
+
+        .textedit-loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 400px;
+            color: var(--color-text-secondary);
+        }
+
+        .textedit-hint {
+            text-align: center;
+            padding: var(--spacing-md);
+            color: var(--color-text-secondary);
+            font-size: 0.9rem;
+        }
     </style>
 </head>
 <body>
@@ -770,6 +1033,9 @@
             </button>
             <button class="tab-btn" data-tab="extract">
                 <span class="tab-btn-icon">&#128196;</span>Extract
+            </button>
+            <button class="tab-btn" data-tab="textedit">
+                <span class="tab-btn-icon">&#9997;</span>Text Edit
             </button>
         </nav>
 
@@ -1248,8 +1514,107 @@
             </div>
         </div>
 
+        <!-- =========================================================================
+             TEXT EDIT TAB
+             ========================================================================= -->
+        <div class="tab-panel" id="tab-textedit">
+            <div class="card" id="textedit-upload-card">
+                <div class="drop-zone" id="textedit-dropzone">
+                    <div class="drop-zone-icon">&#9997;</div>
+                    <div class="drop-zone-text">Drop a PDF to edit text or click to browse</div>
+                    <div class="drop-zone-hint">Click on any text in the PDF to edit it directly</div>
+                </div>
+                <input type="file" class="file-input" id="textedit-file-input" accept=".pdf">
+                <div class="error-message" id="textedit-error"></div>
+            </div>
+
+            <div class="textedit-container hidden" id="textedit-workspace">
+                <!-- Toolbar -->
+                <div class="textedit-toolbar">
+                    <div class="toolbar-group">
+                        <span class="edit-stats" id="textedit-stats">0 edits</span>
+                    </div>
+                    <div class="toolbar-group">
+                        <button class="btn btn-primary btn-sm" id="textedit-save-btn" onclick="TextEdit.save()">
+                            Save Changes
+                        </button>
+                        <button class="btn btn-secondary btn-sm" onclick="TextEdit.undoAll()">
+                            Undo All
+                        </button>
+                        <button class="btn btn-secondary btn-sm" onclick="TextEdit.reset()">
+                            New File
+                        </button>
+                    </div>
+                </div>
+
+                <div class="textedit-hint">
+                    Click on any text block to edit it. Edited blocks appear with a green highlight.
+                </div>
+
+                <!-- PDF Viewer with Text Overlays -->
+                <div class="pdf-viewer-container" id="textedit-viewer">
+                    <div class="pdf-viewer-scroll" id="textedit-scroll">
+                        <!-- Pages will be rendered here -->
+                    </div>
+                </div>
+
+                <!-- Viewer Controls -->
+                <div class="viewer-controls">
+                    <div class="page-nav">
+                        <button class="page-nav-btn" id="textedit-prev" onclick="TextEdit.prevPage()" title="Previous Page">&#9664;</button>
+                        <span class="page-info" id="textedit-page-info">Page 1 of 1</span>
+                        <button class="page-nav-btn" id="textedit-next" onclick="TextEdit.nextPage()" title="Next Page">&#9654;</button>
+                    </div>
+                    <div class="zoom-controls">
+                        <button class="zoom-btn" onclick="TextEdit.zoomOut()" title="Zoom Out">&#8722;</button>
+                        <span class="zoom-level" id="textedit-zoom-level">100%</span>
+                        <button class="zoom-btn" onclick="TextEdit.zoomIn()" title="Zoom In">&#43;</button>
+                        <button class="zoom-btn" onclick="TextEdit.fitWidth()" title="Fit Width">&#8596;</button>
+                    </div>
+                </div>
+
+                <div class="progress-container" id="textedit-progress">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="textedit-progress-fill"></div>
+                    </div>
+                    <div class="progress-text" id="textedit-progress-text">Saving...</div>
+                </div>
+            </div>
+
+            <div class="card results-section" id="textedit-results">
+                <h3 class="card-title">Text Edits Saved</h3>
+                <div class="results-summary">
+                    <div class="summary-item">
+                        <div class="summary-label">Edits Applied</div>
+                        <div class="summary-value count" id="textedit-count-result">-</div>
+                    </div>
+                </div>
+                <div class="actions">
+                    <button class="btn btn-success" id="textedit-download" onclick="TextEdit.download()">
+                        Download Edited PDF
+                    </button>
+                    <button class="btn btn-primary" onclick="TextEdit.reset()">
+                        Edit Another PDF
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Text Edit Modal -->
+        <div class="text-edit-modal hidden" id="textedit-modal">
+            <div class="text-edit-dialog">
+                <h3>Edit Text</h3>
+                <div class="text-edit-original" id="textedit-original"></div>
+                <textarea class="text-edit-input" id="textedit-input" placeholder="Enter new text..."></textarea>
+                <div class="text-edit-actions">
+                    <button class="btn btn-secondary btn-sm" onclick="TextEdit.cancelEdit()">Cancel</button>
+                    <button class="btn btn-primary btn-sm" onclick="TextEdit.applyEdit()">Apply</button>
+                </div>
+            </div>
+        </div>
+
         <footer>
-            PDF Toolkit v2.0 - Optimized for LLM workflows
+            PDF Toolkit v2.1 - Optimized for LLM workflows
         </footer>
     </div>
 
@@ -2143,6 +2508,377 @@
         };
 
         /* =============================================================================
+           TEXT EDIT MODULE
+           ============================================================================= */
+        const TextEdit = {
+            file: null,
+            downloadUrl: null,
+            filePath: null,
+            jobId: null,
+            scale: 1.5,
+            displayScale: 1.0,
+            pages: [],
+            edits: {},  // {blockId: {original, new, ...blockData}}
+            currentPage: 0,
+            totalPages: 0,
+            currentEditBlock: null,
+
+            init() {
+                const dropzone = document.getElementById('textedit-dropzone');
+                const input = document.getElementById('textedit-file-input');
+
+                dropzone.addEventListener('click', () => input.click());
+                dropzone.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    dropzone.classList.add('dragover');
+                });
+                dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+                dropzone.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    dropzone.classList.remove('dragover');
+                    if (e.dataTransfer.files.length > 0) {
+                        this.loadFile(e.dataTransfer.files[0]);
+                    }
+                });
+                input.addEventListener('change', (e) => {
+                    if (e.target.files.length > 0) this.loadFile(e.target.files[0]);
+                });
+
+                // Modal keyboard handling
+                document.getElementById('textedit-input').addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        this.applyEdit();
+                    } else if (e.key === 'Escape') {
+                        this.cancelEdit();
+                    }
+                });
+
+                // Close modal on background click
+                document.getElementById('textedit-modal').addEventListener('click', (e) => {
+                    if (e.target.id === 'textedit-modal') {
+                        this.cancelEdit();
+                    }
+                });
+            },
+
+            async loadFile(file) {
+                if (!file.name.toLowerCase().endsWith('.pdf')) {
+                    Utils.showError('textedit-error', 'Please select a PDF file.');
+                    return;
+                }
+
+                this.file = file;
+                Utils.hideError('textedit-error');
+
+                // Show loading state
+                document.getElementById('textedit-upload-card').style.display = 'none';
+                document.getElementById('textedit-workspace').classList.remove('hidden');
+                document.getElementById('textedit-scroll').innerHTML = '<div class="textedit-loading">Loading PDF and extracting text...</div>';
+
+                // Upload and get text blocks
+                const formData = new FormData();
+                formData.append('file', file);
+
+                try {
+                    const response = await fetch('/edit-text/upload', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.detail || 'Failed to load PDF');
+                    }
+
+                    const result = await response.json();
+                    this.jobId = result.jobId;
+                    this.filePath = result.filePath;
+                    this.scale = result.scale;
+                    this.pages = result.pages;
+                    this.totalPages = result.totalPages;
+                    this.currentPage = 0;
+                    this.edits = {};
+
+                    this.renderPages();
+                    this.updatePageInfo();
+                    this.updateStats();
+
+                } catch (error) {
+                    Utils.showError('textedit-error', error.message);
+                    document.getElementById('textedit-upload-card').style.display = 'block';
+                    document.getElementById('textedit-workspace').classList.add('hidden');
+                }
+            },
+
+            renderPages() {
+                const scrollContainer = document.getElementById('textedit-scroll');
+                scrollContainer.innerHTML = '';
+
+                this.pages.forEach((page, idx) => {
+                    const wrapper = document.createElement('div');
+                    wrapper.className = 'pdf-page-wrapper';
+                    wrapper.style.width = `${page.scaledWidth * this.displayScale}px`;
+                    wrapper.style.height = `${page.scaledHeight * this.displayScale}px`;
+                    wrapper.dataset.page = idx;
+
+                    // Page image
+                    const img = document.createElement('img');
+                    img.className = 'pdf-page-image';
+                    img.src = `data:image/png;base64,${page.image}`;
+                    img.style.width = '100%';
+                    img.style.height = '100%';
+                    img.draggable = false;
+
+                    wrapper.appendChild(img);
+
+                    // Text block overlays
+                    (page.textBlocks || []).forEach(block => {
+                        const overlay = document.createElement('div');
+                        overlay.className = 'text-block-overlay';
+                        overlay.dataset.blockId = block.id;
+                        overlay.style.left = `${block.x0 * this.displayScale}px`;
+                        overlay.style.top = `${block.y0 * this.displayScale}px`;
+                        overlay.style.width = `${(block.x1 - block.x0) * this.displayScale}px`;
+                        overlay.style.height = `${(block.y1 - block.y0) * this.displayScale}px`;
+                        overlay.title = block.text;
+
+                        // Check if edited
+                        if (this.edits[block.id]) {
+                            overlay.classList.add('edited');
+                        }
+
+                        overlay.addEventListener('click', () => this.openEditModal(block));
+
+                        wrapper.appendChild(overlay);
+                    });
+
+                    // Page label
+                    const label = document.createElement('div');
+                    label.className = 'page-label';
+                    label.textContent = `Page ${idx + 1} of ${this.totalPages}`;
+
+                    wrapper.appendChild(label);
+                    scrollContainer.appendChild(wrapper);
+                });
+            },
+
+            openEditModal(block) {
+                this.currentEditBlock = block;
+
+                // Get current text (edited or original)
+                const currentText = this.edits[block.id]?.newText ?? block.text;
+
+                document.getElementById('textedit-original').textContent = `Original: "${block.text}"`;
+                document.getElementById('textedit-input').value = currentText;
+                document.getElementById('textedit-modal').classList.remove('hidden');
+                document.getElementById('textedit-input').focus();
+                document.getElementById('textedit-input').select();
+
+                // Highlight the block being edited
+                document.querySelectorAll('.text-block-overlay').forEach(el => {
+                    el.classList.remove('editing');
+                });
+                const currentOverlay = document.querySelector(`[data-block-id="${block.id}"]`);
+                if (currentOverlay) {
+                    currentOverlay.classList.add('editing');
+                }
+            },
+
+            applyEdit() {
+                if (!this.currentEditBlock) return;
+
+                const newText = document.getElementById('textedit-input').value;
+                const block = this.currentEditBlock;
+
+                if (newText !== block.text) {
+                    // Store the edit
+                    this.edits[block.id] = {
+                        ...block,
+                        originalText: block.text,
+                        newText: newText
+                    };
+
+                    // Update overlay appearance
+                    const overlay = document.querySelector(`[data-block-id="${block.id}"]`);
+                    if (overlay) {
+                        overlay.classList.add('edited');
+                        overlay.classList.remove('editing');
+                        overlay.title = newText || '(deleted)';
+                    }
+                } else {
+                    // No change - remove from edits if previously edited
+                    delete this.edits[block.id];
+                    const overlay = document.querySelector(`[data-block-id="${block.id}"]`);
+                    if (overlay) {
+                        overlay.classList.remove('edited', 'editing');
+                        overlay.title = block.text;
+                    }
+                }
+
+                this.updateStats();
+                this.cancelEdit();
+            },
+
+            cancelEdit() {
+                document.getElementById('textedit-modal').classList.add('hidden');
+                document.querySelectorAll('.text-block-overlay.editing').forEach(el => {
+                    el.classList.remove('editing');
+                });
+                this.currentEditBlock = null;
+            },
+
+            updateStats() {
+                const editCount = Object.keys(this.edits).length;
+                document.getElementById('textedit-stats').textContent = `${editCount} edit${editCount !== 1 ? 's' : ''}`;
+            },
+
+            undoAll() {
+                if (Object.keys(this.edits).length === 0) return;
+                if (!confirm('Undo all edits?')) return;
+
+                this.edits = {};
+                this.updateStats();
+                this.renderPages();
+            },
+
+            prevPage() {
+                if (this.currentPage > 0) {
+                    this.currentPage--;
+                    this.scrollToPage(this.currentPage);
+                    this.updatePageInfo();
+                }
+            },
+
+            nextPage() {
+                if (this.currentPage < this.totalPages - 1) {
+                    this.currentPage++;
+                    this.scrollToPage(this.currentPage);
+                    this.updatePageInfo();
+                }
+            },
+
+            scrollToPage(pageIdx) {
+                const wrapper = document.querySelector(`.pdf-page-wrapper[data-page="${pageIdx}"]`);
+                if (wrapper) {
+                    wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            },
+
+            updatePageInfo() {
+                document.getElementById('textedit-page-info').textContent = `Page ${this.currentPage + 1} of ${this.totalPages}`;
+                document.getElementById('textedit-prev').disabled = this.currentPage === 0;
+                document.getElementById('textedit-next').disabled = this.currentPage === this.totalPages - 1;
+            },
+
+            zoomIn() {
+                this.displayScale = Math.min(this.displayScale * 1.25, 3);
+                this.updateZoom();
+            },
+
+            zoomOut() {
+                this.displayScale = Math.max(this.displayScale * 0.8, 0.5);
+                this.updateZoom();
+            },
+
+            fitWidth() {
+                const container = document.getElementById('textedit-scroll');
+                const containerWidth = container.clientWidth - 40;
+                if (this.pages.length > 0) {
+                    this.displayScale = containerWidth / this.pages[0].scaledWidth;
+                    this.updateZoom();
+                }
+            },
+
+            updateZoom() {
+                document.getElementById('textedit-zoom-level').textContent = `${Math.round(this.displayScale * 100)}%`;
+                this.renderPages();
+            },
+
+            async save() {
+                const editsList = Object.values(this.edits);
+
+                if (editsList.length === 0) {
+                    Utils.showError('textedit-error', 'No edits to save. Click on text to edit it first.');
+                    return;
+                }
+
+                Utils.showProgress('textedit-progress');
+                document.getElementById('textedit-save-btn').disabled = true;
+
+                const progressInterval = Utils.animateProgress('textedit-progress-fill', 'textedit-progress-text', [
+                    [0, 'Preparing edits...'],
+                    [30, 'Applying changes to PDF...'],
+                    [70, 'Generating file...']
+                ]);
+
+                try {
+                    const formData = new FormData();
+                    formData.append('job_id', this.jobId);
+                    formData.append('file_path', this.filePath);
+                    formData.append('edits', JSON.stringify(editsList));
+
+                    const response = await fetch('/edit-text/save', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (!response.ok) {
+                        const error = await response.json();
+                        throw new Error(error.detail || 'Failed to save edits');
+                    }
+
+                    const result = await response.json();
+
+                    clearInterval(progressInterval);
+                    Utils.completeProgress('textedit-progress-fill');
+
+                    this.downloadUrl = result.downloadUrl;
+                    this.showResults(result.editsApplied);
+
+                } catch (error) {
+                    clearInterval(progressInterval);
+                    Utils.hideProgress('textedit-progress');
+                    Utils.showError('textedit-error', error.message);
+                    document.getElementById('textedit-save-btn').disabled = false;
+                }
+            },
+
+            showResults(editCount) {
+                document.getElementById('textedit-workspace').classList.add('hidden');
+                document.getElementById('textedit-results').classList.add('show');
+                document.getElementById('textedit-count-result').textContent = editCount;
+            },
+
+            download() {
+                if (this.downloadUrl) window.location.href = this.downloadUrl;
+            },
+
+            reset() {
+                this.file = null;
+                this.downloadUrl = null;
+                this.filePath = null;
+                this.jobId = null;
+                this.pages = [];
+                this.edits = {};
+                this.currentPage = 0;
+                this.totalPages = 0;
+                this.displayScale = 1.0;
+                this.currentEditBlock = null;
+
+                document.getElementById('textedit-file-input').value = '';
+                document.getElementById('textedit-upload-card').style.display = 'block';
+                document.getElementById('textedit-workspace').classList.add('hidden');
+                document.getElementById('textedit-results').classList.remove('show');
+                document.getElementById('textedit-scroll').innerHTML = '';
+                document.getElementById('textedit-modal').classList.add('hidden');
+                Utils.hideProgress('textedit-progress');
+                Utils.hideError('textedit-error');
+                document.getElementById('textedit-save-btn').disabled = false;
+            }
+        };
+
+        /* =============================================================================
            INITIALIZATION
            ============================================================================= */
         document.addEventListener('DOMContentLoaded', () => {
@@ -2151,6 +2887,7 @@
             Split.init();
             Edit.init();
             Extract.init();
+            TextEdit.init();
         });
     </script>
 </body>

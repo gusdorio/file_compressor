@@ -15,7 +15,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app/ ./app/
 
 # Create temp directories
-RUN mkdir -p /tmp/pdf_compressor/uploads /tmp/pdf_compressor/outputs
+RUN mkdir -p /tmp/pdf_toolkit/uploads /tmp/pdf_toolkit/outputs /tmp/pdf_toolkit/thumbnails
 
 # Expose port
 EXPOSE 8000
